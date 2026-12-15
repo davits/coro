@@ -53,6 +53,12 @@ public:
         return !isTask();
     }
 
+    /// The value, moved out when it can be: for a caller that uses a ready value (`isValue()`) without awaiting it.
+    /// Throws std::bad_variant_access when this holds a task.
+    R takeValue() {
+        return value();
+    }
+
 private:
     Task<R>& task() {
         return std::get<0>(_data);

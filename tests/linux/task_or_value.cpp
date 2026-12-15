@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <variant>
 
 namespace {
 
@@ -171,4 +172,17 @@ TEST(TaskOrValue, CopiesOfAVoidTaskShareIt) {
     auto valueCopy = value;
     EXPECT_TRUE(valueCopy.isValue());
     executor->syncWait(awaitVoid(std::move(valueCopy)));
+}
+
+TEST(TaskOrValue, AReadyValueIsTakenWithoutAwaiting) {
+    coro::TaskOrValue<std::unique_ptr<int>> value {std::make_unique<int>(7)};
+    ASSERT_TRUE(value.isValue());
+    const auto taken = value.takeValue();
+    ASSERT_TRUE(taken);
+    EXPECT_EQ(*taken, 7);
+
+    std::atomic<bool> started = false;
+    coro::TaskOrValue<int> task {work(started)};
+    EXPECT_THROW(task.takeValue(), std::bad_variant_access);
+    EXPECT_FALSE(started);
 }
