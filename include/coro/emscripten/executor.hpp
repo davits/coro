@@ -58,7 +58,7 @@ public:
      * during the execution.
      */
     template <typename R>
-    emscripten::val promise(Task<R>&& task) {
+    emscripten::val promise(Task<R> task) {
         task.handle().promise().enableContextInheritance(false);
         auto promise = detail::JSPromise::create();
         auto jsPromise = promise.promise();

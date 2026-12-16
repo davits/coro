@@ -45,45 +45,38 @@ public:
     }
 
 public:
+    // A task which is not scheduled on an executor inherits the context of its first awaiter. A field which is set by
+    // one of the setters below is kept instead, while the fields which are not set are still inherited.
+    // So a task can be given its own stop token and still get the user data of whoever awaits it.
+    // The context is to be set before the task is scheduled or awaited, the running task reads it unguarded.
+    // Each setter returns the task, so the calls can be chained and passed on:
+    // executor->schedule(work().setStopToken(t))
+
     const StopToken& stopToken() const {
         return promise().context.stopToken;
     }
 
-    void setStopToken(StopToken token) & {
-        auto& p = promise();
-        p.context.stopToken = std::move(token);
-    }
-
-    Task&& setStopToken(StopToken token) && {
-        auto& p = promise();
-        p.context.stopToken = std::move(token);
-        return std::move(*this);
+    Task& setStopToken(StopToken token) {
+        promise().setStopToken(std::move(token));
+        return *this;
     }
 
     const UserData::Ref& userData() const {
         return promise().context.userData;
     }
 
-    void setUserData(UserData::Ref userData) & {
-        promise().context.userData = std::move(userData);
-    }
-
-    Task&& setUserData(UserData::Ref userData) && {
-        promise().context.userData = std::move(userData);
-        return std::move(*this);
+    Task& setUserData(UserData::Ref userData) {
+        promise().setUserData(std::move(userData));
+        return *this;
     }
 
     const TaskContext& context() const {
         return promise().context;
     }
 
-    void setContext(const TaskContext& context) & {
-        promise().context = context;
-    }
-
-    Task&& setContext(const TaskContext& context) && {
-        promise().context = context;
-        return std::move(*this);
+    Task& setContext(const TaskContext& context) {
+        promise().setContext(context);
+        return *this;
     }
 
     CoroHandle handle() const {

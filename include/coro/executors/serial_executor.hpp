@@ -45,7 +45,7 @@ public:
      * either with result value of the task or with an exception if there was an error.
      */
     template <typename R>
-    std::future<R> future(Task<R>&& task) {
+    std::future<R> future(Task<R> task) {
         std::promise<R> promise;
         std::future<R> future = promise.get_future();
         task.handle().promise().enableContextInheritance(false);
@@ -68,7 +68,7 @@ public:
     /// Schedule given task and synchronously wait for its completion.
     /// Returns value returned by task or throws exception if any
     template <typename R>
-    R syncWait(Task<R>&& task) {
+    R syncWait(Task<R> task) {
         std::future<R> f = future(std::move(task));
         return f.get();
     }

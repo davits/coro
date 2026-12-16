@@ -50,6 +50,16 @@ target_link_libraries(task_or_value coro gtest_main)
 add_test(NAME task_or_value COMMAND task_or_value)
 set_tests_properties(task_or_value PROPERTIES TIMEOUT 2)
 
+add_executable(context context.cpp)
+target_link_libraries(context coro gtest_main)
+add_test(NAME context COMMAND context)
+set_tests_properties(context PROPERTIES TIMEOUT 2)
+
+add_executable(stop_callbacks stop_callbacks.cpp)
+target_link_libraries(stop_callbacks coro gtest_main)
+add_test(NAME stop_callbacks COMMAND stop_callbacks)
+set_tests_properties(stop_callbacks PROPERTIES TIMEOUT 2)
+
 add_executable(channel channel.cpp)
 target_link_libraries(channel coro gtest_main)
 add_test(NAME channel COMMAND channel)

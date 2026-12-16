@@ -2,6 +2,7 @@
 
 #include "callback.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <functional>
@@ -57,6 +58,9 @@ public:
                 callbackRef->invoke();
             }
         } else {
+            if (_callbacks.size() >= _pruneAt) {
+                pruneExpiredCallbacks();
+            }
             _callbacks.push_back(std::move(callbackWeak));
         }
     }
@@ -66,8 +70,20 @@ public:
     }
 
 private:
+    // A token which is never stopped can outlive many waits, each of which leaves an expired callback behind.
+    // They are dropped once the list has doubled since the last pruning, so the list stays within twice the number
+    // of the callbacks which are still alive, at an amortized constant cost per added callback.
+    void pruneExpiredCallbacks() {
+        std::erase_if(_callbacks, [](const Callback::WeakRef& callback) { return callback.expired(); });
+        _pruneAt = std::max(kMinPruneAt, 2 * _callbacks.size());
+    }
+
+private:
+    static constexpr std::size_t kMinPruneAt = 16;
+
     std::atomic<bool> _stopRequested = false;
     std::vector<Callback::WeakRef> _callbacks;
+    std::size_t _pruneAt = kMinPruneAt;
     std::exception_ptr _exception;
     std::mutex _mutex;
 };
