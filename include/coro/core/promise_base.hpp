@@ -59,7 +59,10 @@ private:
     // Read without the mutex, so that executors can query it from within their scheduling functions,
     // which can be called while the mutex is held. Only ever goes from false to true.
     std::atomic<bool> _finished = false;
-    bool _inheritContext = true;
+    // Each field of the context is inherited from the first awaiter unless it has been set explicitly,
+    // or inheritance has been disabled.
+    bool _inheritStopToken = true;
+    bool _inheritUserData = true;
 
 public:
     void emplace_exception(std::exception_ptr ptr) {
@@ -137,13 +140,36 @@ public:
         return _finished;
     }
 
+    /// Enables or disables inheritance of every field of the context, including the ones set explicitly.
     void enableContextInheritance(bool inherit) {
-        _inheritContext = inherit;
+        _inheritStopToken = inherit;
+        _inheritUserData = inherit;
+    }
+
+    /// Sets the stop token, which is not inherited from the first awaiter from now on.
+    void setStopToken(StopToken token) {
+        context.stopToken = std::move(token);
+        _inheritStopToken = false;
+    }
+
+    /// Sets the user data, which is not inherited from the first awaiter from now on.
+    void setUserData(UserData::Ref userData) {
+        context.userData = std::move(userData);
+        _inheritUserData = false;
+    }
+
+    /// Sets the whole context, none of which is inherited from the first awaiter from now on.
+    void setContext(const TaskContext& from) {
+        context = from;
+        enableContextInheritance(false);
     }
 
     void inheritContext(const PromiseBase& from) {
-        if (_inheritContext) [[likely]] {
-            context = from.context;
+        if (_inheritStopToken) [[likely]] {
+            context.stopToken = from.context.stopToken;
+        }
+        if (_inheritUserData) [[likely]] {
+            context.userData = from.context.userData;
         }
     }
 

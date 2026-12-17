@@ -28,7 +28,7 @@ struct TaskOrValueAwaitable;
 template <typename R>
 class TaskOrValue {
 public:
-    TaskOrValue(Task<R>&& task)
+    TaskOrValue(Task<R> task)
         : _data(std::move(task)) {}
 
     TaskOrValue(const R& r)
@@ -53,11 +53,53 @@ public:
         return !isTask();
     }
 
-private:
+    /// Whether co_await(ing) this resumes at once: it holds a value, or its task has finished.
+    bool ready() const {
+        return isValue() || task().ready();
+    }
+
+    /// The value, moved out when it can be: for a caller that uses a ready value (`isValue()`) without awaiting it.
+    /// Throws std::bad_variant_access when this holds a task.
+    R takeValue() {
+        return value();
+    }
+
+    /// The task held. Throws std::bad_variant_access when this holds a value.
     Task<R>& task() {
         return std::get<0>(_data);
     }
 
+    const Task<R>& task() const {
+        return std::get<0>(_data);
+    }
+
+public:
+    // Context of the task held, see Task. A value has no context, so the setters do nothing to it.
+    // Each setter returns the TaskOrValue, as Task's do. One holding a value which can not be copied is then
+    // passed on with std::move, as executors and co_await take a TaskOrValue by value.
+
+    TaskOrValue& setStopToken(StopToken token) {
+        if (isTask()) {
+            task().setStopToken(std::move(token));
+        }
+        return *this;
+    }
+
+    TaskOrValue& setUserData(UserData::Ref userData) {
+        if (isTask()) {
+            task().setUserData(std::move(userData));
+        }
+        return *this;
+    }
+
+    TaskOrValue& setContext(const TaskContext& context) {
+        if (isTask()) {
+            task().setContext(context);
+        }
+        return *this;
+    }
+
+private:
     R value() {
         if constexpr (std::is_move_constructible_v<R>) {
             return std::move(std::get<1>(_data));
@@ -68,14 +110,13 @@ private:
 
 private:
     friend struct detail::TaskOrValueAwaitable<R>;
-    friend class Executor;
     std::variant<Task<R>, R> _data;
 };
 
 template <>
 class TaskOrValue<void> {
 public:
-    TaskOrValue(Task<void>&& task)
+    TaskOrValue(Task<void> task)
         : _data(std::move(task)) {}
 
     TaskOrValue()
@@ -97,14 +138,45 @@ public:
         return !isTask();
     }
 
-private:
+    /// Whether co_await(ing) this resumes at once: it holds no task, or its task has finished.
+    bool ready() const {
+        return isValue() || task().ready();
+    }
+
+    /// The task held. Throws std::bad_variant_access when this holds no task.
     Task<void>& task() {
         return std::get<0>(_data);
     }
 
+    const Task<void>& task() const {
+        return std::get<0>(_data);
+    }
+
+public:
+    // Context of the task held, see Task. The setters do nothing when there is no task.
+
+    TaskOrValue& setStopToken(StopToken token) {
+        if (isTask()) {
+            task().setStopToken(std::move(token));
+        }
+        return *this;
+    }
+
+    TaskOrValue& setUserData(UserData::Ref userData) {
+        if (isTask()) {
+            task().setUserData(std::move(userData));
+        }
+        return *this;
+    }
+
+    TaskOrValue& setContext(const TaskContext& context) {
+        if (isTask()) {
+            task().setContext(context);
+        }
+        return *this;
+    }
+
 private:
-    friend struct detail::TaskOrValueAwaitable<void>;
-    friend class Executor;
     std::variant<Task<void>, std::monostate> _data;
 };
 namespace detail {
@@ -162,25 +234,25 @@ private:
 
 template <typename R>
 struct await_ready_trait<TaskOrValue<R>> {
-    static detail::TaskOrValueAwaitable<R> await_transform(const PromiseBase& promise, TaskOrValue<R>&& awaitable) {
+    static detail::TaskOrValueAwaitable<R> await_transform(const PromiseBase& promise, TaskOrValue<R> awaitable) {
         return {std::move(awaitable), promise.context.stopToken};
     }
 };
 
 template <typename R>
-TaskOrValue<R> Executor::schedule(TaskOrValue<R>&& taskOrValue) {
+TaskOrValue<R> Executor::schedule(TaskOrValue<R> taskOrValue) {
     if (taskOrValue.isTask()) {
         return TaskOrValue<R> {schedule(std::move(taskOrValue.task()))};
     }
-    return std::move(taskOrValue);
+    return taskOrValue;
 }
 
 template <typename R>
-TaskOrValue<R> Executor::next(TaskOrValue<R>&& taskOrValue) {
+TaskOrValue<R> Executor::next(TaskOrValue<R> taskOrValue) {
     if (taskOrValue.isTask()) {
         return TaskOrValue<R> {next(std::move(taskOrValue.task()))};
     }
-    return std::move(taskOrValue);
+    return taskOrValue;
 }
 
 } // namespace coro

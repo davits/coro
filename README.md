@@ -190,6 +190,12 @@ TEST(coro, cancellation) {
 }
 ```
 
+A task which is not scheduled on an executor takes the context (stop token and user data) of its first awaiter.
+A field set with `setStopToken()`, `setUserData()` or `setContext()` is kept instead, and the fields not set are still
+taken from the awaiter. So a task shared by several awaiters can be given its own stop token, an empty one to never
+stop, and is then not stopped with whichever awaiter happened to start it. `TaskOrValue` has the same setters, which
+do nothing to a value.
+
 ### Emscripten Integration
 
 ```cpp

@@ -288,3 +288,30 @@ TEST(Simple, MultipleAwaitersError) {
         EXPECT_EQ(throwingCounter, 1);
     }
 }
+
+namespace {
+
+coro::Task<int> countRuns(std::atomic<int>& runs) {
+    ++runs;
+    co_return 42;
+}
+
+} // namespace
+
+// The executor functions take a task by value, so a named task is passed as is: the executor gets a copy, which
+// shares the coroutine with the named task.
+TEST(Simple, NamedTaskIsPassedToTheExecutor) {
+    auto executor = coro::SerialExecutor::create();
+    std::atomic<int> runs = 0;
+
+    auto task = countRuns(runs);
+    auto scheduled = executor->schedule(task);
+    EXPECT_EQ(executor->syncWait(task), 42);
+    EXPECT_EQ(executor->syncWait(scheduled), 42);
+    EXPECT_EQ(runs, 1);
+
+    auto waited = countRuns(runs);
+    EXPECT_EQ(executor->future(waited).get(), 42);
+    EXPECT_TRUE(waited.ready());
+    EXPECT_EQ(runs, 2);
+}
