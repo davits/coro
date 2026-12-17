@@ -1,7 +1,9 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace coro {
 
@@ -16,13 +18,16 @@ public:
         return std::make_shared<Callback>(Tag {}, std::move(function));
     }
 
+    /// Runs the function on the first call only, even when several threads call at once; later calls do nothing.
     void invoke() noexcept {
-        if (_function) {
-            try {
-                _function();
-            } catch (...) {
-            }
-            _function = Func {};
+        if (_invoked.exchange(true, std::memory_order_acq_rel)) {
+            return;
+        }
+        // Taken out before it runs, as running it can release the last reference to this callback.
+        Func function = std::exchange(_function, nullptr);
+        try {
+            function();
+        } catch (...) {
         }
     }
 
@@ -35,6 +40,7 @@ public:
 
 private:
     Func _function;
+    std::atomic<bool> _invoked = false;
 };
 
 } // namespace coro

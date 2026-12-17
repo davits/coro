@@ -196,6 +196,12 @@ taken from the awaiter. So a task shared by several awaiters can be given its ow
 stop, and is then not stopped with whichever awaiter happened to start it. `TaskOrValue` has the same setters, which
 do nothing to a value.
 
+A coroutine waiting for an event (a latch, a mutex, a channel, a sleep, a JS promise, a task on another executor) is
+resumed by a stop as well, and only once, whichever of the two comes first. A custom awaitable does the same by taking
+the callback which `executor->external(handle)` returns, before anything can fire its event, and invoking it when the
+event happens, instead of scheduling the coroutine itself. A custom executor implements
+`external(handle, wake)` by registering `wake` as a stop callback of the coroutine's stop token.
+
 ### Emscripten Integration
 
 ```cpp

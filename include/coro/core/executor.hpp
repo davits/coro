@@ -1,5 +1,6 @@
 #pragma once
 
+#include "callback.hpp"
 #include "handle.hpp"
 #include "task.fwd.hpp"
 
@@ -42,6 +43,18 @@ public:
     template <typename R>
     TaskOrValue<R> next(TaskOrValue<R> taskOrValue);
 
+    /// To be called by an awaitable which suspends the given coroutine until an external event, before anything can
+    /// fire that event. Returns the callback which resumes the coroutine: the awaitable invokes it when the event
+    /// happens, and the executor invokes it when the coroutine's stop token is stopped. Only the first invocation
+    /// schedules the coroutine, so it is resumed once whichever comes first, even if both happen before it runs.
+    /// The awaitable is to keep the callback until the coroutine is resumed.
+    [[nodiscard]] Callback::Ref external(CoroHandle coro) {
+        auto wake =
+            Callback::create([executor = shared_from_this(), coro]() mutable { executor->schedule(std::move(coro)); });
+        external(std::move(coro), wake);
+        return wake;
+    }
+
 public:
     /// Will be called to schedule new independant handle.
     /// Override should schedule given handle in some internal storage to be executed later.
@@ -52,9 +65,11 @@ public:
     /// that it is executed next.
     virtual void next(CoroHandle coro) = 0;
 
-    /// Will be called to indicate that given coroutine is suspended and waiting
-    /// for external event and will be scheduled in the future, by external force.
-    virtual void external(CoroHandle coro) = 0;
+    /// Will be called to indicate that given coroutine is suspended and waiting for an external event, and will be
+    /// scheduled in the future through `wake`, which schedules it on this executor. An executor which lets a stop
+    /// resume a waiting coroutine registers `wake` as a stop callback of the coroutine's stop token, and does not
+    /// schedule the coroutine any other way, so that it is resumed only once.
+    virtual void external(CoroHandle coro, Callback::Ref wake) = 0;
 };
 
 } // namespace coro

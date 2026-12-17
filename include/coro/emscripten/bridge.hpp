@@ -49,9 +49,7 @@ struct ValAwaitable {
 
     template <typename Promise>
     void await_suspend(std::coroutine_handle<Promise> continuation) noexcept {
-        _continuation = CoroHandle::fromTypedHandle(continuation);
-        _executor->external(_continuation);
-        _notifiedExecutor = true;
+        _wake = _executor->external(CoroHandle::fromTypedHandle(continuation));
     }
 
     emscripten::val await_resume() {
@@ -68,8 +66,9 @@ struct ValAwaitable {
     void resolve(emscripten::val&& result) {
         _result = result;
         _ready = true;
-        if (_notifiedExecutor) {
-            _executor->schedule(std::move(_continuation));
+        // not set when the promise settles before the coroutine suspends
+        if (_wake) {
+            _wake->invoke();
         }
     }
 
@@ -77,8 +76,8 @@ struct ValAwaitable {
         _result = std::move(error);
         _ready = true;
         _error = true;
-        if (_notifiedExecutor) {
-            _executor->schedule(std::move(_continuation));
+        if (_wake) {
+            _wake->invoke();
         }
     }
 
@@ -88,10 +87,9 @@ private:
     emscripten::val _result;
     coro::Executor::Ref _executor = nullptr;
     StopToken _stopToken;
-    CoroHandle _continuation;
+    Callback::Ref _wake;
     bool _ready = false;
     bool _error = false;
-    bool _notifiedExecutor = false;
 };
 
 template <>

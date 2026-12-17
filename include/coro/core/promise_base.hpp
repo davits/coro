@@ -43,12 +43,19 @@ public:
     TaskContext context;
 
 private:
+    struct Awaiter {
+        CoroHandle handle;
+        // Set for an awaiter on another executor, which a stop can resume before this task finishes: whichever comes
+        // first resumes it through this callback, and the other one does nothing.
+        Callback::Ref wake;
+    };
+
     // A single awaiter is by far the most common case, so it is stored inline and the overflow storage
     // allocates only for a task which is awaited more than once. std::vector is used because its default
     // constructor is noexcept and hence can not allocate, unlike the deque behind std::queue.
     // Both are valid only while the mutex is held.
-    CoroHandle _masterAwaiter;
-    std::vector<CoroHandle> _overflowAwaiters;
+    Awaiter _masterAwaiter;
+    std::vector<Awaiter> _overflowAwaiters;
 
 protected:
     std::exception_ptr _exception;
@@ -116,11 +123,7 @@ public:
         if (_finished) {
             return false;
         }
-        if (!_masterAwaiter) {
-            _masterAwaiter = awaitingHandle;
-        } else {
-            _overflowAwaiters.push_back(awaitingHandle);
-        }
+        Awaiter awaiter {awaitingHandle, nullptr};
         if (executor == nullptr) {
             // if task is not scheduled on any executor,
             // copy awaitingHandle task context and schedule on the same executor
@@ -131,7 +134,12 @@ public:
             executor->next(taskHandle);
         } else if (executor != awaitingPromise.executor) {
             // mark awaitingHandle as waiting for external execution
-            awaitingPromise.executor->external(awaitingHandle);
+            awaiter.wake = awaitingPromise.executor->external(std::move(awaitingHandle));
+        }
+        if (!_masterAwaiter.handle) {
+            _masterAwaiter = std::move(awaiter);
+        } else {
+            _overflowAwaiters.push_back(std::move(awaiter));
         }
         return true;
     }
@@ -177,7 +185,7 @@ private:
     void on_finished() {
         std::scoped_lock lock {_mutex};
         _finished = true;
-        if (!_masterAwaiter) {
+        if (!_masterAwaiter.handle) {
             return;
         }
         schedule_awaiter(std::move(_masterAwaiter));
@@ -187,12 +195,16 @@ private:
         _overflowAwaiters.clear();
     }
 
-    void schedule_awaiter(CoroHandle awaiter) {
-        auto awaiterExecutor = awaiter.promise().executor;
+    void schedule_awaiter(Awaiter awaiter) {
+        if (awaiter.wake) {
+            awaiter.wake->invoke();
+            return;
+        }
+        auto awaiterExecutor = awaiter.handle.promise().executor;
         if (awaiterExecutor == executor) {
-            awaiterExecutor->next(std::move(awaiter));
+            awaiterExecutor->next(std::move(awaiter.handle));
         } else {
-            awaiterExecutor->schedule(std::move(awaiter));
+            awaiterExecutor->schedule(std::move(awaiter.handle));
         }
     }
 };

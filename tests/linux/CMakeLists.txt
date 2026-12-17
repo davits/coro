@@ -60,6 +60,11 @@ target_link_libraries(stop_callbacks coro gtest_main)
 add_test(NAME stop_callbacks COMMAND stop_callbacks)
 set_tests_properties(stop_callbacks PROPERTIES TIMEOUT 2)
 
+add_executable(wake wake.cpp)
+target_link_libraries(wake coro gtest_main)
+add_test(NAME wake COMMAND wake)
+set_tests_properties(wake PROPERTIES TIMEOUT 5)
+
 add_executable(channel channel.cpp)
 target_link_libraries(channel coro gtest_main)
 add_test(NAME channel COMMAND channel)

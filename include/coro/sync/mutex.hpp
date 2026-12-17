@@ -50,15 +50,7 @@ private:
 
     /// Lock mutex if it is not currenlty locked, queue awaiter otherwise
     /// returns true if lock didn't succeed and awaiter was queued, false otherwise.
-    bool lock_or_queue(detail::MutexAwaitable* awaiter) {
-        std::scoped_lock lock {_mutex};
-        if (!_locked) {
-            _locked = true;
-            return false;
-        }
-        _awaiters.pushBack(awaiter);
-        return true;
-    }
+    bool lock_or_queue(detail::MutexAwaitable* awaiter);
 
     /// Dequeue an awaiter which is no longer interested in the lock, cancelled one for instance.
     /// Returns whether it was still queued, meaning that the lock has not been passed to it.
@@ -122,9 +114,6 @@ public:
     bool await_suspend(std::coroutine_handle<Promise> continuation) noexcept {
         _continuation = CoroHandle::fromTypedHandle(continuation);
         _queued = _mutex->lock_or_queue(this);
-        if (_queued) {
-            _executor->external(_continuation);
-        }
         return _queued;
     }
 
@@ -143,19 +132,37 @@ public:
 
 private:
     friend class ::coro::Mutex;
+    /// Called with the mutex of the Mutex held, so that the lock can not be passed on before the executor knows of
+    /// the wait.
+    void wait_for_lock() {
+        _wake = _executor->external(_continuation);
+    }
+
     void mutex_available() {
-        _executor->schedule(_continuation);
+        _wake->invoke();
     }
 
 private:
     Mutex* _mutex;
     Executor::Ref _executor;
     CoroHandle _continuation;
+    Callback::Ref _wake;
     StopToken _stopToken;
     bool _queued = false;
 };
 
 } // namespace detail
+
+inline bool Mutex::lock_or_queue(detail::MutexAwaitable* awaiter) {
+    std::scoped_lock lock {_mutex};
+    if (!_locked) {
+        _locked = true;
+        return false;
+    }
+    awaiter->wait_for_lock();
+    _awaiters.pushBack(awaiter);
+    return true;
+}
 
 inline void Mutex::unlock() {
     std::scoped_lock lock {_mutex};

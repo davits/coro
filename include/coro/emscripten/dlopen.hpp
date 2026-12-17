@@ -56,9 +56,7 @@ public:
 
     template <typename Promise>
     void await_suspend(std::coroutine_handle<Promise> continuation) noexcept {
-        _continuation = CoroHandle::fromTypedHandle(continuation);
-        _executor->external(_continuation);
-        _notifiedExecutor = true;
+        _wake = _executor->external(CoroHandle::fromTypedHandle(continuation));
     }
 
     void* await_resume() {
@@ -75,8 +73,9 @@ public:
         _handle = handle;
         _context = nullptr;
         _ready = true;
-        if (_notifiedExecutor) {
-            _executor->schedule(_continuation);
+        // not set when emscripten_dlopen calls back before the coroutine suspends
+        if (_wake) {
+            _wake->invoke();
         }
     }
 
@@ -84,19 +83,18 @@ public:
         _handle = nullptr;
         _context = nullptr;
         _ready = true;
-        if (_notifiedExecutor) {
-            _executor->schedule(_continuation);
+        if (_wake) {
+            _wake->invoke();
         }
     }
 
 private:
     coro::Executor::Ref _executor;
-    CoroHandle _continuation;
+    Callback::Ref _wake;
     StopToken _stopToken;
     DlopenInfo _info;
     DlopenContext* _context = nullptr;
     void* _handle = nullptr;
-    bool _notifiedExecutor = false;
     bool _ready = false;
 };
 

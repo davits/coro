@@ -89,17 +89,13 @@ public:
         static detail::TimedScheduler scheduler;
         _continuation = CoroHandle::fromTypedHandle(continuation);
         auto& promise = _continuation.promise();
-        promise.executor->external(_continuation);
-        _callback = Callback::create([handle = _continuation]() {
-            auto& promise = handle.promise();
-            promise.executor->schedule(std::move(handle));
-        });
-        scheduler.timeout(std::chrono::milliseconds {_sleep}, _callback);
+        _wake = promise.executor->external(_continuation);
+        scheduler.timeout(std::chrono::milliseconds {_sleep}, _wake);
     }
 
     void await_resume() {
         detail::AtExit exit {[this]() noexcept {
-            _callback.reset();
+            _wake.reset();
             _continuation.reset();
         }};
         _continuation.throwIfStopped();
@@ -107,7 +103,7 @@ public:
 
 private:
     CoroHandle _continuation;
-    Callback::Ref _callback;
+    Callback::Ref _wake;
     uint32_t _sleep;
 };
 
