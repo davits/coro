@@ -49,6 +49,7 @@ public:
 
 public:
     // See the comments in the Executor base class.
+    using Executor::external;
     using Executor::next;
     using Executor::schedule;
 
@@ -99,8 +100,8 @@ protected:
         _state->next(std::move(handle));
     }
 
-    void external(CoroHandle handle) override {
-        _state->external(std::move(handle));
+    void external(CoroHandle handle, Callback::Ref wake) override {
+        _state->external(std::move(handle), std::move(wake));
     }
 
 protected:
@@ -154,11 +155,10 @@ private:
             }
         }
 
-        void external(CoroHandle&& handle) {
+        void external(CoroHandle&& handle, Callback::Ref&& wake) {
             auto& promise = handle.promise();
-            auto callback = Callback::create([handle]() mutable { handle.promise().executor->schedule(handle); });
-            externals.emplace(std::move(handle), callback);
-            promise.context.stopToken.addStopCallback(callback);
+            externals.insert_or_assign(std::move(handle), wake);
+            promise.context.stopToken.addStopCallback(std::move(wake));
         }
 
         void resetEpoch() {

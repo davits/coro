@@ -123,10 +123,9 @@ public:
         case ChannelState<T>::SendResult::Full:
             break;
         }
-        _continuation = CoroHandle::fromTypedHandle(continuation);
         _state->_senders.pushBack(this);
         // Registered under the channel mutex, so nothing can complete this waiter before the executor knows about it.
-        _executor->external(_continuation);
+        _wake = _executor->external(CoroHandle::fromTypedHandle(continuation));
         return true;
     }
 
@@ -149,7 +148,7 @@ private:
     void complete(bool sent) {
         _done = true;
         _sent = sent;
-        _executor->schedule(_continuation);
+        _wake->invoke();
     }
 
     T& value() {
@@ -160,7 +159,7 @@ private:
     T _value;
     Executor::Ref _executor;
     StopToken _stopToken;
-    CoroHandle _continuation;
+    Callback::Ref _wake;
     bool _done = false;
     bool _sent = false;
 };
@@ -191,10 +190,9 @@ public:
             _done = true;
             return false;
         }
-        _continuation = CoroHandle::fromTypedHandle(continuation);
         _state->_receivers.pushBack(this);
         // Registered under the channel mutex, so nothing can complete this waiter before the executor knows about it.
-        _executor->external(_continuation);
+        _wake = _executor->external(CoroHandle::fromTypedHandle(continuation));
         return true;
     }
 
@@ -217,13 +215,13 @@ private:
     void complete(std::optional<T> value) {
         _result = std::move(value);
         _done = true;
-        _executor->schedule(_continuation);
+        _wake->invoke();
     }
 
     typename ChannelState<T>::Ref _state;
     Executor::Ref _executor;
     StopToken _stopToken;
-    CoroHandle _continuation;
+    Callback::Ref _wake;
     std::optional<T> _result;
     bool _done = false;
 };

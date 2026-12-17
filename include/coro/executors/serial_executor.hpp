@@ -37,6 +37,7 @@ public:
 
 public:
     // See comments in the base Executor class
+    using Executor::external;
     using Executor::next;
     using Executor::schedule;
 
@@ -98,8 +99,8 @@ protected:
         _state->next(std::move(coro));
     }
 
-    void external(CoroHandle coro) override {
-        _state->external(std::move(coro));
+    void external(CoroHandle coro, Callback::Ref wake) override {
+        _state->external(std::move(coro), std::move(wake));
     }
 
 protected:
@@ -155,19 +156,17 @@ private:
             cv.notify_one();
         }
 
-        void external(CoroHandle&& handle) {
+        void external(CoroHandle&& handle, Callback::Ref&& wake) {
             auto& promise = handle.promise();
-            auto callback = Callback::create(
-                [handle = handle]() mutable { handle.promise().executor->schedule(std::move(handle)); });
             {
                 std::scoped_lock lock {mutex};
-                externals.emplace(std::move(handle), callback);
+                externals.insert_or_assign(std::move(handle), wake);
             }
             // Add stop callback can fire the callback in case if token was already signaled
             // which in case will try to skip execution and schedule continuation of the handle.
             // So we release mutex before the call to give the schedule a chance.
             // Might be a better idea to replace the mutex with recursive_mutex.
-            promise.context.stopToken.addStopCallback(callback);
+            promise.context.stopToken.addStopCallback(std::move(wake));
         }
 
         void drain() {
@@ -217,8 +216,8 @@ private:
             state->running = true;
             // release lock and give a chance to schedule while task is being executed
             lock.unlock();
-            // this can happen during cancellation, when coroutine waiting for external event
-            // is cancelled and the external event is fired at the same time.
+            // An awaitable which schedules its coroutine itself, rather than through the callback external()
+            // returns, can schedule it a second time when a stop and its event race; skip it if it has finished.
             if (task.promise().finished()) [[unlikely]] {
                 continue;
             }

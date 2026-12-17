@@ -83,6 +83,7 @@ struct Awaitable {
     template <typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> awaiter) noexcept {
         CoroHandle awaitingHandle = CoroHandle::fromTypedHandle(awaiter);
+        _awaitingPromise = &awaitingHandle.promise();
         auto& taskPromise = _task.promise();
         return taskPromise.add_awaiter(_task._handle, std::move(awaitingHandle));
     }
@@ -91,7 +92,14 @@ struct Awaitable {
         // eagerly destroy completed task at the end of the scope
         detail::AtExit exit {[this]() noexcept { _task.reset(); }};
         // throw if stop was requested
-        _stopToken.throwIfStopped();
+        if (_stopToken.stopRequested()) {
+            // An awaiter on another executor is resumed by the stop while the task may still run. It no longer waits
+            // for the task, which is then not to keep it alive until it finishes.
+            if (_awaitingPromise != nullptr) {
+                _task.promise().remove_awaiter(*_awaitingPromise);
+            }
+            _stopToken.throwException();
+        }
 
         if constexpr (!std::is_copy_constructible_v<Return>) {
             return std::move(_task.promise()).value();
@@ -103,6 +111,8 @@ struct Awaitable {
 private:
     Task _task;
     StopToken _stopToken;
+    // set once the awaiter suspends, it is the promise of the coroutine whose frame holds this awaitable
+    PromiseBase* _awaitingPromise = nullptr;
 };
 
 } // namespace coro

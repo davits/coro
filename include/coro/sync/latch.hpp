@@ -65,14 +65,8 @@ public:
         return _count <= 0;
     }
 
-    bool queue(detail::LatchAwaitable* awaitable) {
-        std::scoped_lock lock {_mutex};
-        if (_count <= 0) {
-            return false;
-        }
-        _awaiters.pushBack(awaitable);
-        return true;
-    }
+    /// Queues the awaitable unless the latch is signaled; false if it is.
+    bool queue(detail::LatchAwaitable* awaitable);
 
     void remove(const detail::LatchAwaitable* awaitable) {
         std::scoped_lock lock {_mutex};
@@ -101,11 +95,7 @@ public:
     template <typename Promise>
     bool await_suspend(std::coroutine_handle<Promise> continuation) noexcept {
         _continuation = CoroHandle::fromTypedHandle(continuation);
-        const bool queued = _state->queue(this);
-        if (queued) {
-            _executor->external(_continuation);
-        }
-        return queued;
+        return _state->queue(this);
     }
 
     void await_resume() {
@@ -117,16 +107,32 @@ public:
 
 private:
     friend class LatchState;
+    /// Called with the latch mutex held, so that the latch can not signal before the executor knows of the wait.
+    void waitForSignal() {
+        _wake = _executor->external(_continuation);
+    }
+
     void latchSignaled() {
-        _executor->schedule(_continuation);
+        _wake->invoke();
     }
 
 private:
     LatchState::Ref _state;
     Executor::Ref _executor;
     CoroHandle _continuation;
+    Callback::Ref _wake;
     StopToken _stopToken;
 };
+
+inline bool LatchState::queue(detail::LatchAwaitable* awaitable) {
+    std::scoped_lock lock {_mutex};
+    if (_count <= 0) {
+        return false;
+    }
+    awaitable->waitForSignal();
+    _awaiters.pushBack(awaitable);
+    return true;
+}
 
 inline void LatchState::count_down(std::ptrdiff_t n) {
     // A notified awaiter can drop the last Latch referring to this state. Declared before the lock, so that
