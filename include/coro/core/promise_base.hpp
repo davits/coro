@@ -7,6 +7,7 @@
 #include "task.fwd.hpp"
 #include "traits.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -142,6 +143,31 @@ public:
             _overflowAwaiters.push_back(std::move(awaiter));
         }
         return true;
+    }
+
+    /// Takes an awaiter which no longer waits for this task, one resumed by a stop for instance, out of its awaiters,
+    /// so that the task neither keeps it alive nor resumes it when it finishes. Does nothing if it is not among them.
+    void remove_awaiter(const PromiseBase& awaitingPromise) {
+        // released after the mutex
+        Awaiter removed;
+        std::scoped_lock lock {_mutex};
+        const auto isRemoved = [&awaitingPromise](const Awaiter& awaiter) {
+            return awaiter.handle && &awaiter.handle.promise() == &awaitingPromise;
+        };
+        if (isRemoved(_masterAwaiter)) {
+            removed = std::move(_masterAwaiter);
+            // the first of the others takes its place, as the overflow storage is used only while it is taken
+            if (!_overflowAwaiters.empty()) {
+                _masterAwaiter = std::move(_overflowAwaiters.front());
+                _overflowAwaiters.erase(_overflowAwaiters.begin());
+            }
+            return;
+        }
+        const auto it = std::find_if(_overflowAwaiters.begin(), _overflowAwaiters.end(), isRemoved);
+        if (it != _overflowAwaiters.end()) {
+            removed = std::move(*it);
+            _overflowAwaiters.erase(it);
+        }
     }
 
     bool finished() const {
