@@ -45,6 +45,8 @@ public:
 public:
     /// Will be called to schedule new independant handle.
     /// Override should schedule given handle in some internal storage to be executed later.
+    /// The coroutine can finish and drop the last reference to this executor before the call returns, so a caller which
+    /// is not kept alive together with the executor has to hold its own reference during the call.
     virtual void schedule(CoroHandle coro) = 0;
 
     /// Will be called to indicate that execution is awaiting for a completion of the given coroutine.
@@ -54,6 +56,7 @@ public:
 
     /// Will be called to indicate that given coroutine is suspended and waiting
     /// for external event and will be scheduled in the future, by external force.
+    /// Has to be called before anything can schedule the coroutine, otherwise the executor waits for it once more.
     virtual void external(CoroHandle coro) = 0;
 };
 

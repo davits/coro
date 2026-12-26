@@ -96,7 +96,9 @@ private:
     friend Pipe<T>;
     void dataAvailable(T&& data) {
         _data = std::move(data);
-        _executor->schedule(_continuation);
+        // The coroutine can finish, destroying this awaitable, before schedule() returns.
+        const auto executor = _executor;
+        executor->schedule(_continuation);
     }
 
 private:
