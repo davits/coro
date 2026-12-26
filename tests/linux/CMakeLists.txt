@@ -65,6 +65,11 @@ target_link_libraries(channel coro gtest_main)
 add_test(NAME channel COMMAND channel)
 set_tests_properties(channel PROPERTIES TIMEOUT 5)
 
+add_executable(signal_race signal_race.cpp)
+target_link_libraries(signal_race coro gtest_main)
+add_test(NAME signal_race COMMAND signal_race)
+set_tests_properties(signal_race PROPERTIES TIMEOUT 10)
+
 add_executable(webgpu webgpu.cpp)
 target_link_libraries(webgpu coro gtest_main dawn::webgpu_dawn)
 add_test(NAME webgpu COMMAND webgpu)
